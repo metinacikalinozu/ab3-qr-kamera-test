@@ -1,0 +1,501 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <title>AB3 QR Aktarım Testi</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f9;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .panel {
+      max-width: 460px;
+      margin: 25px auto;
+      padding: 25px;
+      background: white;
+      border-radius: 14px;
+      box-shadow: 0 4px 16px #00000015;
+    }
+
+    h1, h2 {
+      color: #17365d;
+    }
+
+    .uyari {
+      background: #fff4df;
+      color: #a15c00;
+      padding: 15px;
+      border-radius: 8px;
+      font-weight: bold;
+    }
+
+    .durum {
+      background: #eef3fa;
+      padding: 16px;
+      border-radius: 8px;
+      margin: 18px 0;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+
+    .basarili {
+      background: #e5f4e8;
+      color: #166534;
+    }
+
+    .hata {
+      background: #fdeaea;
+      color: #b91c1c;
+    }
+
+    button {
+      background: #17365d;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 15px;
+      font-size: 16px;
+      cursor: pointer;
+      width: 100%;
+      margin: 6px 0;
+    }
+
+    button:disabled {
+      background: #929aa8;
+      cursor: not-allowed;
+    }
+
+    .kapat {
+      background: #a12222;
+    }
+
+    video {
+      width: 100%;
+      max-height: 340px;
+      background: black;
+      border-radius: 10px;
+      margin: 12px 0;
+      object-fit: contain;
+    }
+
+    .bilgi {
+      color: #667085;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+
+<body>
+
+  <main class="panel">
+
+    <h1>ÖzÜ Spor Okulu</h1>
+
+    <h2>AB3 QR Aktarım Testi</h2>
+
+    <p class="uyari">
+      TEST MODU<br>
+      GERÇEK GİRİŞ YETKİSİ VERİLMEZ
+    </p>
+
+    <div id="durum" class="durum" role="status">
+      Kamera testi başlatılmadı.
+    </div>
+
+    <video id="video"
+           autoplay
+           muted
+           playsinline
+           hidden>
+    </video>
+
+    <canvas id="canvas" hidden></canvas>
+
+    <button id="acButonu"
+            type="button"
+            onclick="kameraAc()">
+      Kamerayı Aç
+    </button>
+
+    <button id="kapatButonu"
+            type="button"
+            class="kapat"
+            onclick="kameraKapat()"
+            disabled>
+      Kamerayı Kapat
+    </button>
+
+    <form
+      id="qrForm"
+      method="POST"
+      enctype="application/x-www-form-urlencoded"
+      action="https://script.google.com/a/macros/ozyegin.edu.tr/s/AKfycbxN6mdN8mSSHqfvW-KfAYOXAc1GwPeXxK69-RzlPBbZkX3Oa66pn6FTEEY_WicIpXs/exec"
+      target="_self">
+
+      <input type="hidden"
+             name="sistem"
+             value="AB3_QR_TEST">
+
+      <input type="hidden"
+             name="mesaj"
+             value="QR_TESTI">
+
+      <input type="hidden"
+             name="qr"
+             id="qrVerisi"
+             value="">
+
+      <button id="gonderButonu"
+              type="submit"
+              disabled>
+        QR Test Verisini Sunucuya Gönder
+      </button>
+
+    </form>
+
+    <p class="bilgi">
+      Yalnızca tanımlanmış yapay QR kodu kabul edilir.
+      <br><br>
+      Kamera görüntüsü kaydedilmez.
+      Gerçek QR verisi gönderilmez.
+      Kurumsal oturum sunucuda kontrol edilir.
+      Google Sheets bağlantısı kurulmaz.
+      Gerçek giriş yetkisi verilmez.
+    </p>
+
+  </main>
+
+  <script>
+    "use strict";
+
+    const TEST_QR = "AB3-TEST-QR-0001";
+
+    const video =
+      document.getElementById("video");
+
+    const canvas =
+      document.getElementById("canvas");
+
+    const ctx =
+      canvas.getContext("2d", {
+        willReadFrequently: true
+      });
+
+    const durum =
+      document.getElementById("durum");
+
+    const acButonu =
+      document.getElementById("acButonu");
+
+    const kapatButonu =
+      document.getElementById("kapatButonu");
+
+    const gonderButonu =
+      document.getElementById("gonderButonu");
+
+    const qrVerisi =
+      document.getElementById("qrVerisi");
+
+    const qrForm =
+      document.getElementById("qrForm");
+
+    let stream = null;
+    let taramaAktif = false;
+    let animasyon = null;
+    let kameraIstegi = 0;
+
+
+    // DURUM MESAJI
+
+    function mesajYaz(mesaj, tur) {
+
+      durum.textContent = mesaj;
+
+      durum.className = "durum";
+
+      if (tur === "basarili") {
+        durum.classList.add("basarili");
+      }
+
+      if (tur === "hata") {
+        durum.classList.add("hata");
+      }
+
+    }
+
+
+    // KAMERA ACMA
+
+    async function kameraAc() {
+
+      kameraKapat(false);
+
+      const istek = ++kameraIstegi;
+
+      qrVerisi.value = "";
+      gonderButonu.disabled = true;
+
+      acButonu.disabled = true;
+      kapatButonu.disabled = false;
+
+      mesajYaz("Kamera açılıyor...");
+
+      if (
+        typeof jsQR !== "function" ||
+        !ctx ||
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+      ) {
+
+        kameraKapat(false);
+
+        mesajYaz(
+          "Kamera veya QR okuyucu kullanılamıyor.",
+          "hata"
+        );
+
+        return;
+
+      }
+
+      try {
+
+        const yeniStream =
+          await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: {
+                ideal: "environment"
+              }
+            },
+            audio: false
+          });
+
+        if (istek !== kameraIstegi) {
+
+          yeniStream.getTracks().forEach(
+            track => track.stop()
+          );
+
+          return;
+
+        }
+
+        stream = yeniStream;
+
+        video.srcObject = stream;
+        video.hidden = false;
+
+        await video.play();
+
+        if (istek !== kameraIstegi) {
+          return;
+        }
+
+        taramaAktif = true;
+
+        mesajYaz(
+          "Kamera açık. Yapay QR kodunu okutun."
+        );
+
+        tara();
+
+      } catch (err) {
+
+        if (istek !== kameraIstegi) {
+          return;
+        }
+
+        kameraKapat(false);
+
+        mesajYaz(
+          "Kamera açılamadı: " + err.name,
+          "hata"
+        );
+
+      }
+
+    }
+
+
+    // QR TARAMA
+
+    function tara() {
+
+      if (!taramaAktif) {
+        return;
+      }
+
+      if (
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
+      ) {
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        ctx.drawImage(
+          video,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+
+        const goruntu = ctx.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+
+        const qr = jsQR(
+          goruntu.data,
+          goruntu.width,
+          goruntu.height,
+          {
+            inversionAttempts: "attemptBoth"
+          }
+        );
+
+        if (qr && qr.data) {
+
+          if (qr.data === TEST_QR) {
+
+            kameraKapat(false);
+
+            qrVerisi.value = qr.data;
+
+            gonderButonu.disabled = false;
+
+            mesajYaz(
+              "Yapay QR kodu başarıyla okundu. " +
+              "Sunucuya gönderilmeye hazır.",
+              "basarili"
+            );
+
+            return;
+
+          }
+
+          mesajYaz(
+            "Bu QR kodu test için tanımlı değil. " +
+            "Veri gönderilmeyecek.",
+            "hata"
+          );
+
+        }
+
+      }
+
+      animasyon =
+        requestAnimationFrame(tara);
+
+    }
+
+
+    // KAMERA KAPATMA
+
+    function kameraKapat(mesajGoster = true) {
+
+      kameraIstegi++;
+
+      taramaAktif = false;
+
+      if (animasyon !== null) {
+
+        cancelAnimationFrame(animasyon);
+
+        animasyon = null;
+
+      }
+
+      if (stream) {
+
+        stream.getTracks().forEach(
+          track => track.stop()
+        );
+
+        stream = null;
+
+      }
+
+      video.pause();
+      video.srcObject = null;
+      video.hidden = true;
+
+      canvas.width = 0;
+      canvas.height = 0;
+
+      qrVerisi.value = "";
+
+      gonderButonu.disabled = true;
+
+      acButonu.disabled = false;
+      kapatButonu.disabled = true;
+
+      if (mesajGoster) {
+        mesajYaz("Kamera kapatıldı.");
+      }
+
+    }
+
+
+    // POST GONDERIM KONTROLU
+
+    qrForm.addEventListener(
+      "submit",
+      function(event) {
+
+        if (
+          gonderButonu.disabled ||
+          qrVerisi.value !== TEST_QR
+        ) {
+
+          event.preventDefault();
+
+          mesajYaz(
+            "Geçerli test QR verisi bulunamadı.",
+            "hata"
+          );
+
+          return;
+
+        }
+
+        gonderButonu.disabled = true;
+        acButonu.disabled = true;
+
+        mesajYaz(
+          "Test verisi sunucuya gönderiliyor..."
+        );
+
+      }
+    );
+
+
+    // SAYFADAN AYRILIRKEN KAMERAYI KAPAT
+
+    window.addEventListener(
+      "pagehide",
+      function() {
+        kameraKapat(false);
+      }
+    );
+
+  </script>
+
+</body>
+</html>
