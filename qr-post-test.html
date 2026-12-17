@@ -6,7 +6,7 @@
   <meta name="viewport"
         content="width=device-width, initial-scale=1">
 
-  <title>AB3 QR Aktarım Testi</title>
+  <title>AB3 Otomatik QR Doğrulama Testi</title>
 
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 
@@ -101,9 +101,9 @@
 
   <main class="panel">
 
-    <h1>ÖzÜ Spor Okulu</h1>
+    <h1>Spor Okulu Kayıt</h1>
 
-    <h2>AB3 QR Aktarım Testi</h2>
+    <h2>AB3 Otomatik QR Doğrulama Testi</h2>
 
     <p class="uyari">
       TEST MODU<br>
@@ -159,6 +159,7 @@
 
       <button id="gonderButonu"
               type="submit"
+              hidden
               disabled>
         QR Test Verisini Sunucuya Gönder
       </button>
@@ -166,7 +167,7 @@
     </form>
 
     <p class="bilgi">
-      Yalnızca tanımlanmış yapay QR kodu kabul edilir.
+      Yalnızca tanımlanmış yapay QR kodu kabul edilir. Okunduğunda otomatik olarak sunucuya gönderilir.
       <br><br>
       Kamera görüntüsü kaydedilmez.
       Gerçek QR verisi gönderilmez.
@@ -215,6 +216,7 @@
     let taramaAktif = false;
     let animasyon = null;
     let kameraIstegi = 0;
+    let gonderimBasladi = false;
 
 
     // DURUM MESAJI
@@ -240,6 +242,7 @@
 
     async function kameraAc() {
 
+      if (gonderimBasladi) return;
       kameraKapat(false);
 
       const istek = ++kameraIstegi;
@@ -333,7 +336,7 @@
 
     function tara() {
 
-      if (!taramaAktif) {
+      if (!taramaAktif || gonderimBasladi) {
         return;
       }
 
@@ -381,10 +384,17 @@
             gonderButonu.disabled = false;
 
             mesajYaz(
-              "Yapay QR kodu başarıyla okundu. " +
-              "Sunucuya gönderilmeye hazır.",
+              "Yapay QR kodu okundu. Otomatik doğrulama başlatılıyor...",
               "basarili"
             );
+
+            // Mevcut, dogrulanmis form POST mekanizmasini kullan.
+            // requestSubmit submit dinleyicisini atlamaz.
+            if (typeof qrForm.requestSubmit === "function") {
+              qrForm.requestSubmit(gonderButonu);
+            } else {
+              gonderButonu.click();
+            }
 
             return;
 
@@ -460,6 +470,7 @@
       function(event) {
 
         if (
+          gonderimBasladi ||
           gonderButonu.disabled ||
           qrVerisi.value !== TEST_QR
         ) {
@@ -475,6 +486,7 @@
 
         }
 
+        gonderimBasladi = true;
         gonderButonu.disabled = true;
         acButonu.disabled = true;
 
@@ -485,6 +497,15 @@
       }
     );
 
+
+    // Geri tusuyla sayfaya donulurse yeni test icin durumu sifirla.
+    window.addEventListener("pageshow", function(event) {
+      if (event.persisted) {
+        gonderimBasladi = false;
+        kameraKapat(false);
+        mesajYaz("Yeni test için kamerayı açın.");
+      }
+    });
 
     // SAYFADAN AYRILIRKEN KAMERAYI KAPAT
 
